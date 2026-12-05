@@ -28,3 +28,12 @@ test('布局完整包含图中十四个不同货架，预览不包含可见文�
 });
 
 test('小地图角度默认和备份往返，非法值回退',()=>{for(const value of [undefined,null,45,'90',0,90,180,270]){const s=M.fresh();s.settings.mapRotation=value;const restored=M.normalize(M.validate(JSON.parse(JSON.stringify(s))));assert.equal(restored.settings.mapRotation,[0,90,180,270].includes(value)?value:0);}});
+
+test('自定义布局的绑定、底图和几何数据随备份保留；无效路径、坐标、重复 ID 或失效绑定不能导入',()=>{
+ const s=make(),shelf={id:'custom-1',label:'新货架',x:12,y:5,w:30,h:20};
+ s.layout={legacy:false,background:'img_floor.jpg',shelves:[shelf]};s.photos[0].shelfId=shelf.id;
+ assert.deepEqual(M.normalize(M.validate(JSON.parse(JSON.stringify(s)))).layout,s.layout);
+ for(const change of [a=>a.layout.background='../other.jpg',a=>a.layout.shelves[0].w=850,a=>a.layout.shelves.push(shelf),a=>a.photos[0].shelfId='absent']){
+  const broken=JSON.parse(JSON.stringify(s));change(broken);assert.throws(()=>M.validate(broken));
+ }
+});

@@ -68,13 +68,34 @@ public class AttachmentTest extends Instrumentation {
   check("2".equals(eval("state.photos[0].annotations.length")),"annotations restored from full ZIP");check("true".equals(eval("state.photos[0].annotations[1].text==='shelf note'&&state.photos[0].annotations[0].points.length===2")),"stroke and text values restored");
   check("false".equals(eval("state.settings.confirmDeletion")),"delete confirmation off restored from ZIP");
   Field current=MainActivity.class.getDeclaredField("data");current.setAccessible(true);File restoredData=(File)current.get(activity);for(int i=0;i<images.length();i++)check(new File(restoredData,"images/"+images.getString(i)).isFile(),"restored image bytes");
-  File recovery=new File(activity.getFilesDir(),"before-restore.zip");check(entries(recovery).contains("images/"+images.getString(1)),"automatic before-restore backup includes images");
+  check(new JSONObject(new String(Files.readAllBytes(new File(data,"state.json").toPath()),"UTF-8")).getJSONObject("products").getJSONObject("a").getString("price").equals("99"),"import preserves original collection");
+  check(!data.equals(restoredData),"imported collection uses independent directory");
+  JSONObject catalog=(JSONObject)call("readCatalog",new Class<?>[]{});
+  String importedId=catalog.getString("active");
+  Class<?>[] changeTypes={String.class,String.class,String.class,String.class};
+  String blank=eval("JSON.stringify(blankCollection('Empty'))");
+  blank=new JSONArray("["+blank+"]").getString(0);
+  call("changeCollection",changeTypes,"copy","Copy",blank,"en");
+  JSONObject copyState=new JSONObject(read());
+  File copyDir=(File)current.get(activity);
+  check(!copyDir.equals(restoredData)&&new File(copyDir,"images/img_shelf.jpg").isFile(),"copy owns photo file");
+  check(new File(copyDir,"images/"+images.getString(0)).isFile(),"copy owns attachment");
+  copyState.getJSONObject("products").getJSONObject("a").put("price","21");write(copyState.toString());
+  String copyId=((JSONObject)call("readCatalog",new Class<?>[]{})).getString("active");
+  call("changeCollection",changeTypes,"open",importedId,blank,"en");
+  check(new JSONObject(read()).getJSONObject("products").getJSONObject("a").getString("price").equals("1"),"copy edits isolated");
+  call("changeCollection",changeTypes,"open",copyId,blank,"en");
+  call("changeCollection",changeTypes,"delete",copyId,blank,"en");
+  check(!copyDir.exists()&&new File(restoredData,"images/img_shelf.jpg").isFile(),"deleting copy preserves source files");
+  call("changeCollection",changeTypes,"new","Empty",blank,"en");
+  check(new JSONObject(read()).getJSONArray("photos").length()==0&&new JSONObject(read()).getJSONObject("layout").getJSONArray("shelves").length()==0,"blank collection");
+  call("changeCollection",changeTypes,"open",importedId,blank,"en");
   // Missing attachment and damaged attachment must be rejected without replacing current state.
   for(boolean damaged:new boolean[]{false,true}){File bad=new File(activity.getCacheDir(),"bad-"+damaged+".zip");try(ZipOutputStream out=new ZipOutputStream(new FileOutputStream(bad))){out.putNextEntry(new ZipEntry("state.json"));out.write(state.toString().getBytes("UTF-8"));out.closeEntry();out.putNextEntry(new ZipEntry("images/img_shelf.jpg"));out.write(jpeg());out.closeEntry();for(int i=0;i<images.length();i++){if(i==0&&!damaged)continue;out.putNextEntry(new ZipEntry("images/"+images.getString(i)));out.write(i==0?new byte[]{1,2,3}:jpeg());out.closeEntry();}}
    String before=read();boolean failed=false;try{restore(bad);}catch(Exception e){failed=true;}check(failed&&read().equals(before),"bad backup rejected without data loss");}
   JSONObject old=new JSONObject(state.toString());old.getJSONObject("settings").remove("confirmDeletion");old.getJSONObject("products").getJSONObject("a").remove("images");write(old.toString());File legacy=new File(activity.getCacheDir(),"legacy.zip");export(legacy);check(entries(legacy).size()==2,"legacy backup export");restore(legacy);waitFor("state.products.a && !state.products.a.images");check(!new JSONObject(read()).getJSONObject("products").getJSONObject("a").has("images"),"legacy restore");
   check("true".equals(eval("state.settings.confirmDeletion")),"old backup defaults deletion confirmation on");
-  eval("window.importResult=null");runOnMainSync(()->activity.onActivityResult(4,Activity.RESULT_CANCELED,null));waitFor("window.importResult!==null");check("0".equals(eval("window.importResult.files.length")),"cancel picker completes request");
+  eval("window.importResult=null;window.onProductImagesImported=r=>window.importResult=r");runOnMainSync(()->activity.onActivityResult(4,Activity.RESULT_CANCELED,null));waitFor("window.importResult!==null");check("0".equals(eval("window.importResult.files.length")),"cancel picker completes request");
   // Real Android touch sequence: marker is underneath the dialog's Add Attribute button.
   waitFor("!!bitmap");
   eval("p().annotations=[];editing=true;adding=false;setToolsHidden(false);editMark(p().marks[0]);");

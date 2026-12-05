@@ -1,6 +1,6 @@
 (function(root){
  'use strict';
- const shelfIds=new Set((typeof module!=='undefined'?require('./shelf-map.js'):root.ShelfMap).shelves.map(s=>s.id));
+ const maps=typeof module!=='undefined'?require('./shelf-map.js'):root.ShelfMap;
  const fresh=()=>({version:1,photos:[],products:{},settings:{mapRotation:0,buttonTransparency:0,language:'en',confirmDeletion:true,autoHideTools:true,labelsFollowZoom:true,font:14,fields:['model'],shape:'dot',width:.08,height:.06}});
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10);
  function product(s,m){return s.products[m.product]||{model:'',price:'',attrs:{}};}
@@ -18,6 +18,7 @@
   s.settings.nextModelNumber=n+1;return '自动编号'+String(n).padStart(4,'0');
  }
  function normalize(s){
+  if(s.layout===undefined)s.layout=maps.legacyLayout();
   const used=new Set(s.photos.flatMap(p=>p.marks.map(m=>m.product)));
   for(const [key,p] of Object.entries(s.products)){if(!used.has(key))delete s.products[key];else if(!p.model.trim())p.model=nextModel(s);}
   if(typeof s.settings.autoHideTools!=='boolean')s.settings.autoHideTools=true;
@@ -38,6 +39,13 @@
   if(!s||s.version!==1||!Array.isArray(s.photos)||!s.products||!s.settings)throw Error('备份格式不正确');
   const models=new Set(),ids=new Set();
   Object.values(s.products).forEach(p=>{if(typeof p.model!=='string'||typeof p.price!=='string'||!p.attrs||typeof p.attrs!=='object')throw Error('商品资料损坏');if(p.images!==undefined&&(!Array.isArray(p.images)||p.images.some(f=>typeof f!=='string'||!/^img_[a-zA-Z0-9-]+\.jpg$/.test(f))||new Set(p.images).size!==p.images.length))throw Error('商品附图资料损坏');if(p.model){if(models.has(p.model))throw Error('型号重复');models.add(p.model);}});
+  const layout=s.layout===undefined?maps.legacyLayout():s.layout;
+  if(!layout||typeof layout.legacy!=='boolean'||typeof layout.background!=='string'||(layout.background&&!/^img_[a-zA-Z0-9-]+\.jpg$/.test(layout.background))||!Array.isArray(layout.shelves))throw Error('货架绑定资料损坏');
+  const shelfIds=new Set();
+  for(const shelf of layout.shelves){
+   if(!shelf||typeof shelf.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(shelf.id)||shelfIds.has(shelf.id)||typeof shelf.label!=='string'||!shelf.label.trim()||!['x','y','w','h'].every(k=>Number.isFinite(shelf[k]))||shelf.x<0||shelf.y<0||shelf.w<=0||shelf.h<=0||shelf.x+shelf.w>844.00001||shelf.y+shelf.h>812.00001)throw Error('货架绑定资料损坏');
+   shelfIds.add(shelf.id);
+  }
   s.photos.forEach(p=>{if(p.shelfId!==undefined&&(typeof p.shelfId!=='string'||(p.shelfId!==''&&!shelfIds.has(p.shelfId))))throw Error('货架绑定资料损坏');validateAnnotations(p);if(!p.id||ids.has(p.id)||!/^img_[a-zA-Z0-9-]+\.jpg$/.test(p.file)||typeof p.name!=='string'||!Array.isArray(p.marks))throw Error('照片资料损坏');ids.add(p.id);p.marks.forEach(m=>{if(!s.products[m.product]||!['dot','rect','ellipse'].includes(m.shape)||!['x','y','w','h','angle'].every(k=>Number.isFinite(m[k]))||m.x<0||m.x>1||m.y<0||m.y>1||m.w<=0||m.h<=0)throw Error('标记资料损坏');});});
   if(!Number.isFinite(s.settings.font)||s.settings.font<8||s.settings.font>40||!Array.isArray(s.settings.fields))throw Error('显示设置损坏');return s;
  }
